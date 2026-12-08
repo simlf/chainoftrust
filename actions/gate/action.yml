@@ -1,0 +1,55 @@
+name: chainoftrust gate
+description: Fail a job when a repository's chainoftrust install-time verdict is below your threshold, or when it has not been analysed.
+author: chainoftrust
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  repository:
+    description: GitHub repository to check, as owner/name.
+    required: true
+  sha:
+    description: Commit to pin the report to. Empty reads the latest report.
+    default: ""
+  pkg:
+    description: "npm or PyPI qualifier for a pinned report, such as npm:name@1.2.3. Needs sha."
+    default: ""
+  fail-on:
+    description: "Lowest verdict that fails the job: 'do-not-install' (default) or 'warnings' (also fails on warnings)."
+    default: do-not-install
+  allow-unanalysed:
+    description: Pass, with a warning, when no report exists. Unanalysed is never treated as clean.
+    default: "false"
+  fail-on-outdated:
+    description: Also fail when the report is from older checks or past its maximum age.
+    default: "false"
+  api-base:
+    description: Base URL of the chainoftrust site. Leave unset except for testing.
+    default: https://chainoftrust.dev
+
+outputs:
+  verdict:
+    description: clean, warnings, do-not-install or unanalysed.
+    value: ${{ steps.gate.outputs.verdict }}
+  outdated:
+    description: Empty, outdated-checks or expired.
+    value: ${{ steps.gate.outputs.outdated }}
+  report-url:
+    description: Link to the human-readable report.
+    value: ${{ steps.gate.outputs.report-url }}
+
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: bash
+      env:
+        COT_TARGET: ${{ inputs.repository }}
+        COT_SHA: ${{ inputs.sha }}
+        COT_PKG: ${{ inputs.pkg }}
+        COT_FAIL_ON: ${{ inputs.fail-on }}
+        COT_ALLOW_UNANALYSED: ${{ inputs.allow-unanalysed }}
+        COT_FAIL_ON_OUTDATED: ${{ inputs.fail-on-outdated }}
+        COT_API_BASE: ${{ inputs.api-base }}
+      run: bash "${{ github.action_path }}/gate.sh"
