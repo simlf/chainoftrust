@@ -79,16 +79,19 @@ findings.
    `install-path:*` concern ids in `index.ts` silently breaks the schematic
    with no type error; `test/elevation.test.ts` is what would catch it.
 
-## `.github/workflows/deploy.yml` has never gone green
+## Deploy token and migrations
 
-Every run of the `Deploy` workflow on `main` fails on the same step
-(`gh-axi run list --workflow=deploy.yml`): `CLOUDFLARE_API_TOKEN` is not set as
-a repo secret (`gh-axi secret list` returns none). Production is real and
-live regardless (see the custom domain section below) because every deploy so
-far has been pushed by hand with `wrangler deploy` from a machine that has the
-token locally. Do not treat a green CI run as the signal that a change is
-live, and do not add work that depends on this workflow succeeding without
-confirming the secret has been set.
+The deploy token is created and rotated by homelab's `cloudflare-tokens` stack
+and lands as `production` environment secrets (`CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID`). It reaches only the chainoftrust Worker and
+`chainoftrust.dev` routes, with no D1 rights, so this public repo's CI cannot
+reach other projects' D1 data. Deploy therefore never applies migrations: a
+guard step fails the run when commits since the last successful Deploy add or
+change `migrations/` files (GitHub API only). Apply one with
+`npx wrangler d1 migrations apply chainoftrust --remote` from a machine with
+the owner's wrangler login, on their word, then run Deploy manually with
+`migrations_applied` checked (a plain re-run fails the guard again). Never
+re-add a migration step or a D1-capable token to the workflow.
 
 ## The account is on Workers Free, and `wrangler.jsonc` must stay deployable on it
 

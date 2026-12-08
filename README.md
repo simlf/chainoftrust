@@ -106,9 +106,22 @@ npx wrangler secret put RATE_LIMIT_SALT   # optional, salts the stored IP digest
 npm run deploy
 ```
 
-`.github/workflows/deploy.yml` does the same on a push to `main`, given a
-`CLOUDFLARE_API_TOKEN` repository secret, plus `CLOUDFLARE_ACCOUNT_ID` if the
-token can see more than one account.
+`.github/workflows/deploy.yml` deploys the Worker on a push to `main`, using the
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets of the `production`
+environment. That token reaches only this Worker and its routes, with no D1
+rights, so CI never applies migrations. Before deploying, the workflow compares
+the commits going out with the last successful Deploy run (GitHub API only) and
+fails if anything under `migrations/` was added or changed.
+
+### Running a migration
+
+1. From a machine with the owner's wrangler login, and on their word:
+   `npx wrangler d1 migrations apply chainoftrust --remote`
+2. Run the Deploy workflow manually (Actions, Deploy, Run workflow) with
+   `migrations_applied` checked. A plain re-run would fail again, because the
+   guard compares against the last successful Deploy and still sees the
+   migration. The checkbox is the owner's word that step 1 ran; the guard does
+   not read D1's state.
 
 ### Cost controls
 
