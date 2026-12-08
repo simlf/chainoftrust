@@ -306,3 +306,17 @@ describe("dispute policy page", () => {
     expect(home).toContain('href="/disputes"');
   });
 });
+
+describe("sponsorship footer", () => {
+  // Intent: one plain text link to the Sponsors page on every page, no script
+  // or third-party asset, so the closed CSP and the "verdicts are not for sale" stance hold.
+  it("renders a single text link to GitHub Sponsors and no sponsor in SHOWCASE", async () => {
+    const res = homePage({ contact: "c@example.test" });
+    const html = await res.text();
+    expect(html).toContain('<a href="https://github.com/sponsors/simlf">Independent and donation-funded</a>');
+    expect(html.match(/github\.com\/sponsors/g)).toHaveLength(1);
+    expect(html).not.toMatch(/<script|<img[^>]+src="http/);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(JSON.stringify(SHOWCASE)).not.toContain("simlf/sponsors");
+  });
+});

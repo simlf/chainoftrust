@@ -395,6 +395,7 @@ ${opts.body}
 <footer>
 <p>chainoftrust.dev reports what a repository says it does at install time. It never runs the installer, never installs the package, and never executes anything from the repository. Every finding cites the file or API field it came from so you can check it yourself.</p>
 <p>Corrections and disputes: <a href="mailto:${esc(opts.contact)}">${esc(opts.contact)}</a> &middot; <a href="/disputes">Dispute policy</a></p>
+<p><a href="https://github.com/sponsors/simlf">Independent and donation-funded</a></p>
 </footer>
 </div>
 </body>
