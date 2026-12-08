@@ -175,8 +175,9 @@ wording.
 
 ## Publication
 
-No verdict on a third-party repository is published until the dispute policy
-exists. That means no public index and no seeded rows, with one deliberate,
+The dispute policy exists (`/disputes`, `src/ui/disputes.ts`), but no verdict on a
+third-party repository is published until the public index is separately
+approved and built. That means no public index and no seeded rows, with one deliberate,
 narrow exception: the hardcoded `SHOWCASE` array (`src/ui/pages.ts`) puts a
 handful of favourable-or-neutral example reports on the landing page. See
 `docs/seed-dataset.md` for the policy and the carve-out it permits.

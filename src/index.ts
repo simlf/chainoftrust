@@ -3,6 +3,7 @@ import { readConfig, type Config, type Env } from "./env";
 import { Fetcher } from "./lib/fetcher";
 import { decodeSegments, InvalidTarget, parseTarget } from "./lib/target";
 import { LLMS_TXT } from "./llms-txt";
+import { DISPUTES_PATH, disputesPage } from "./ui/disputes";
 import { hashIp, Store, utcDay, type RateLimitResult } from "./store";
 import type { Report, StoredVerdict } from "./types";
 import { badgeSvg } from "./ui/badge";
@@ -99,6 +100,10 @@ export default {
     try {
       if (request.method === "GET" && url.pathname === "/") {
         return homePage({ contact: config.contact });
+      }
+
+      if (request.method === "GET" && url.pathname === DISPUTES_PATH) {
+        return disputesPage({ contact: config.contact });
       }
 
       if (request.method === "GET" && url.pathname === "/healthz") {

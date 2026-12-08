@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, Report, StoredVerdict } from "../src/types";
+import { disputesPage } from "../src/ui/disputes";
 import { homePage, messagePage, SHOWCASE, shareIntentUrl, verdictPage } from "../src/ui/pages";
 import { scoreVerdict } from "../src/verdict/score";
 
@@ -289,5 +290,19 @@ describe("the curated showcase on the homepage", () => {
     // asserted above. This just guards against reintroducing either shape.
     expect(body).not.toMatch(/\d+ repositories analysed/i);
     expect(body).not.toMatch(/analysed \d+ (minutes|hours|days) ago/i);
+  });
+});
+
+describe("dispute policy page", () => {
+  it("states the commitments and links from every page footer", async () => {
+    const res = disputesPage({ contact: "contact@chainoftrust.dev" });
+    const html = await res.text();
+    expect(res.status).toBe(200);
+    expect(html).toContain("mailto:contact@chainoftrust.dev");
+    expect(html).toContain("within 3 working days");
+    expect(html).toContain("never move a tier");
+    expect(html).toContain("publisher's own words");
+    const home = await homePage({ contact: "contact@chainoftrust.dev" }).text();
+    expect(home).toContain('href="/disputes"');
   });
 });

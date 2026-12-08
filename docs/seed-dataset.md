@@ -10,12 +10,12 @@ each one became in the code, and what is deliberately **not** published.
 database ships empty and there is no seeded row for any target named below.
 
 That is a deliberate stop, not an oversight. Verdicts are public by design, but
-the disclosure and dispute policy for a verdict on someone else's repository is
-a decision that has not been taken. Until it is:
+the dispute policy now exists (`/disputes`, `src/ui/disputes.ts`), but the
+public index and seeding have not been built or approved. Until they are:
 
 - reports exist only for repositories somebody submitted,
 - there is no public index or listing of what has been analysed,
-- the footer carries a contact address for corrections.
+- the footer carries a contact address for corrections and a link to the dispute policy.
 
 The one deliberate exception is the landing page's curated showcase: a
 hardcoded, code-reviewed handful of favourable-or-neutral reports (`SHOWCASE`
