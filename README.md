@@ -286,9 +286,9 @@ failure this product cannot afford.
 ## Not decided yet
 
 - Pricing and paid tiers.
-- The dispute path for a public verdict on a third-party repository. Until it
-  exists there is no public index of analysed repositories and no seeded
-  verdicts. See `docs/seed-dataset.md`.
+- The public index and seeded verdicts. The dispute policy now exists (served
+  at `/disputes`, source `src/ui/disputes.ts`), which was the gate; the index
+  itself is not built. See `docs/seed-dataset.md`.
 
 ## Licence
 
