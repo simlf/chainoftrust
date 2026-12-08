@@ -306,3 +306,10 @@ failure this product cannot afford.
 ## Licence
 
 MIT. See `LICENSE`.
+
+### CI gate
+
+`actions/gate` is a GitHub Action that reads one verdict from the JSON API
+above and fails the job on `do-not-install` (optionally `warnings`) or when the
+target is unanalysed. It makes one free GET and never submits an analysis. See
+`actions/gate/README.md`.
