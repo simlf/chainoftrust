@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import worker, { MIN_REANALYSIS_INTERVAL_MS } from "../src/index";
+import worker from "../src/index";
+import { MIN_REANALYSIS_INTERVAL_MS } from "../src/reanalysis";
 import { ANALYSER_VERSION } from "../src/verdict/version";
 
 /**

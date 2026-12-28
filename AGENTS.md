@@ -55,9 +55,9 @@ findings.
    A new finding without a `concern` silently collapses into its check id.
 2. **Fixtures are not enough.** Both of the real bugs in this pipeline survived
    a passing test suite and died on first contact with `ollama/ollama`. After
-   changing a collector, run it live (`npm run dev`, then POST to `/analyse`
-   as form-encoded `target=<url>`, not JSON) against a real target before
-   believing the tests.
+   changing a collector, run it live (`npm run db:migrate:local` once, then
+   `npm run dev`, then POST to `/analyse` as form-encoded `target=<url>`, not
+   JSON) against a real target before believing the tests.
 3. **Presence detection and content fetching are two separate mechanisms that
    drift apart.** `agent-config.ts`'s `PATTERNS` match by regex against every
    tree path (any depth, free). `prose.ts`'s `PROSE_CANDIDATES` and
@@ -211,20 +211,6 @@ same treatment or one format's cached body gets served to the other's clients.
 Only 200s of a current (not stale) report on the SHA-pinned form are ever put;
 the repo-latest route, 404s and error pages are mutable and stay uncached (`test/edge-cache.test.ts` proves all of it against
 a fake D1 that counts reads).
-
-## `npm run dev` does not currently boot locally
-
-`wrangler dev` (v4.120.0, this repo's pinned version) fails on `main` itself,
-before any change in this task: `Uncaught TypeError: Incorrect type for map
-entry 'MIN_REANALYSIS_INTERVAL_MS': the provided value is not of type
-'function or ExportedHandler'`. It appears to choke on `src/index.ts`
-exporting a named constant alongside the default `ExportedHandler`. Confirmed
-by stashing all changes and re-running; the error is identical on a clean
-checkout. This blocks the "run it live" verification step this file otherwise
-asks for. Don't spend time attributing this to your own change without first
-checking it reproduces on `main` with nothing stashed; `vitest` exercises the
-same `src/index.ts` fetch handler against a fake D1 and is the fallback proof
-until this is fixed or the pinned wrangler version is upgraded.
 
 ## Maintaining this file
 
