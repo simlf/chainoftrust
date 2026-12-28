@@ -3,6 +3,7 @@ import { readConfig, type Config, type Env } from "./env";
 import { Fetcher } from "./lib/fetcher";
 import { decodeSegments, InvalidTarget, parseTarget } from "./lib/target";
 import { LLMS_TXT } from "./llms-txt";
+import { MIN_REANALYSIS_INTERVAL_MS } from "./reanalysis";
 import { DISPUTES_PATH, disputesPage } from "./ui/disputes";
 import { hashIp, Store, utcDay, type RateLimitResult } from "./store";
 import type { Report, StoredVerdict } from "./types";
@@ -23,19 +24,6 @@ const MAX_FILE_BYTES = 256 * 1024;
  * up: a reader who never runs a fresh analysis still gets a hundred lookups.
  */
 const SUBMISSIONS_PER_DAY = 100;
-
-/**
- * Floor on how often one repository can be freshly re-analysed.
- *
- * Only bites the deliberate-refresh path (see handleAnalyse): a bare repository
- * or package submission with a report already on file is served that report by
- * default, not re-run, however many times the same URL is pasted. This is what
- * stops a visitor who does ask for a refresh from turning a busy repository's
- * traffic into unbounded fresh collections. It composes with the per-IP
- * analysis and submission counters rather than replacing them; both still
- * apply once this floor is cleared.
- */
-export const MIN_REANALYSIS_INTERVAL_MS = 60 * 60 * 1000;
 
 /**
  * Crawlers are welcome on the report pages: a shared report link is the whole
@@ -80,6 +68,9 @@ function verdictCacheKey(url: URL, wantsJson: boolean): Request {
   return new Request(keyUrl.toString(), { method: "GET" });
 }
 
+// The runtime takes every export of this module for a handler. `wrangler dev`
+// refuses to start on a named number or string, while tests and deploys accept
+// it, so a constant that another file imports lives in a module of its own.
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const config = readConfig(env);
