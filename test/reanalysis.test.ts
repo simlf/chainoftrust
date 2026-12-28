@@ -120,6 +120,8 @@ const slotsOf = (db: ReturnType<typeof fakeDb>) =>
     .map(([, count]) => count)
     .reduce((a, b) => a + b, 0);
 
+const PUSHED_AT = "2026-08-01T00:00:00Z";
+
 /** GitHub responses for a repo whose default-branch head can be moved between requests. */
 function stubGithub(head: { sha: string; providerDown?: boolean }) {
   const REPO = {
@@ -130,7 +132,7 @@ function stubGithub(head: { sha: string; providerDown?: boolean }) {
     default_branch: "main",
     stargazers_count: 1,
     open_issues_count: 0,
-    pushed_at: "2026-08-01T00:00:00Z",
+    pushed_at: PUSHED_AT,
     created_at: "2020-01-01T00:00:00Z",
     homepage: null,
     license: null,
@@ -489,7 +491,9 @@ describe("a stored report produced by older checks, or past its maximum age", ()
   });
 
   it("keeps the summary when an expired report recomputes to the same findings without one", async () => {
-    vi.useFakeTimers();
+    // The last-push finding changes severity with the push's age, so both runs
+    // need a clock set from PUSHED_AT, well inside one severity band.
+    vi.useFakeTimers({ now: Date.parse(PUSHED_AT) + DAY });
     const db = fakeDb();
     const env = envWithProvider(db);
     const head = { sha: "aaa111", providerDown: false };
