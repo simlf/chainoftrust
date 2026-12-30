@@ -64,6 +64,19 @@ describe("agent-config auto-discovery by file presence", () => {
     expect(scan.findings[0]!.statement).toMatch(/No agent configuration files are present/);
   });
 
+  // Reports said "no plugin manifest" about repositories that ship one. These
+  // two are real locations this check does not look in.
+  it.each(["plugins/review/.claude-plugin/plugin.json", ".cursor/mcp.json"])(
+    "does not claim the absence of %s, which it never looks for",
+    (path) => {
+      const [negative] = scanAgentConfig(tree(path, "README.md")).findings;
+      expect(negative!.severity).toBe("clean");
+      expect(negative!.statement).toContain("where this check looks");
+      expect(negative!.statement).toContain("plugin manifest at the repository root");
+      expect(negative!.statement).not.toMatch(/no MCP registration/);
+    },
+  );
+
   it("does not mistake an ordinary hooks directory for a manifest", () => {
     const scan = scanAgentConfig(tree(".git/hooks/pre-commit", "src/hooks/useThing.ts"));
     expect(scan.hookManifests).toEqual([]);

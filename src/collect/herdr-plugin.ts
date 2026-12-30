@@ -51,8 +51,8 @@ export function analyseHerdrPlugin(path: string, source: string): Finding[] | nu
   if (!build || !startup || !events) return null;
 
   const name = label(path);
-  const cite = (section: string, count: number) => {
-    const lines = commandLines(source, section, count);
+  const cite = (section: string, entries: Declared[]) => {
+    const lines = commandLines(source, section, entries);
     return lines.length > 0 ? `${name}:${lines.slice(0, 3).join(",")}` : name;
   };
 
@@ -65,7 +65,7 @@ export function analyseHerdrPlugin(path: string, source: string): Finding[] | nu
       severity: "warning",
       concern: "install-path:herdr-build",
       statement: `${name} declares ${build.length} build command${build.length === 1 ? "" : "s"}. Installing the plugin with herdr runs every build command meant for your platform, as your user, before the plugin is registered. ${quoteNote(build)}`,
-      evidence: cite("build", build.length),
+      evidence: cite("build", build),
       method: "file",
       quote: quote(build),
     });
@@ -76,7 +76,7 @@ export function analyseHerdrPlugin(path: string, source: string): Finding[] | nu
       severity: "warning",
       concern: "agent-config:herdr-hooks",
       statement: `${name} declares ${startup.length} startup command${startup.length === 1 ? "" : "s"}. Once the plugin is installed, herdr runs every startup command meant for your platform each time its server starts, without the user invoking anything by name. ${quoteNote(startup)}`,
-      evidence: cite("startup", startup.length),
+      evidence: cite("startup", startup),
       method: "file",
       quote: quote(startup),
     });
@@ -88,7 +88,7 @@ export function analyseHerdrPlugin(path: string, source: string): Finding[] | nu
       severity: "warning",
       concern: "agent-config:herdr-hooks",
       statement: `${name} declares ${events.length} event hook${events.length === 1 ? "" : "s"}, on ${labelList(names)}. Once the plugin is installed, herdr runs every event hook meant for your platform when its event fires, without the user invoking anything by name. ${quoteNote(events)}`,
-      evidence: cite("events", events.length),
+      evidence: cite("events", events),
       method: "file",
       quote: quote(events),
     });
@@ -136,19 +136,27 @@ function declared(manifest: TomlTable, section: "build" | "startup" | "events"):
 }
 
 /**
- * The lines of a section's `command` keys, or none when the text does not match
- * the parsed entries one to one. The parser gives no positions, and a citation
- * to the wrong line is worse than one to the whole file.
+ * The line declaring each entry's command, or none unless every entry has one.
+ *
+ * The parser gives no positions, and a citation to the wrong line is worse than
+ * one to the whole file. So a line counts only when it spells out the parsed
+ * command itself: a manifest can hold look-alike lines inside a string.
  */
-function commandLines(source: string, section: string, count: number): number[] {
+function commandLines(source: string, section: string, entries: Declared[]): number[] {
+  const wanted = entries.map(
+    ({ argv }) => `command = [${argv.map((arg) => JSON.stringify(arg)).join(", ")}]`,
+  );
   const lines: number[] = [];
   let inside = false;
   for (const [i, line] of source.split("\n").entries()) {
-    const header = /^\s*\[\[?\s*([^\]]*?)\s*\]/.exec(line);
-    if (header) inside = header[1] === section;
-    else if (inside && /^\s*command\s*=/.test(line)) lines.push(i + 1);
+    // One quantifier up to the bracket: the line is target text, and patterns
+    // that overlap here backtrack for seconds on a long run of spaces.
+    const header = /^\s*\[\[?([^\]]*)\]/.exec(line);
+    if (header) inside = header[1]!.trim() === section;
+    const next = wanted[lines.length];
+    if (inside && next !== undefined && line.trim().startsWith(next)) lines.push(i + 1);
   }
-  return lines.length === count ? lines : [];
+  return lines.length === wanted.length ? lines : [];
 }
 
 function quoteNote(entries: Declared[]): string {

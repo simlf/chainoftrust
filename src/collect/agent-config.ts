@@ -166,7 +166,7 @@ export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
       severity: "clean",
       concern: "agent-config:auto-discovery",
       statement:
-        "No agent configuration files are present: no hook manifest, no skill definition, no MCP registration, no plugin manifest for Claude Code, Codex, Cursor, Kimi or herdr.",
+        "No agent configuration files are present where this check looks: no hook manifest, skill definition, .mcp.json or herdr plugin manifest in any directory, and no Claude Code, Codex, Cursor or Kimi plugin manifest at the repository root.",
       evidence: `file listing at the analysed commit, ${entries.length} files`,
       method: "tree",
     });
