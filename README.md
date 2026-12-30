@@ -1,5 +1,7 @@
 # chainoftrust
 
+[![chainoftrust](https://chainoftrust.dev/badge/github/simlf/chainoftrust.svg)](https://chainoftrust.dev/r/github/simlf/chainoftrust)
+
 **Should I let my agent install this?**
 
 Install-time trust reports for agent-facing tooling: CLIs, MCP servers, agent
