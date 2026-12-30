@@ -14,6 +14,7 @@ import { label, labelList } from "../lib/label";
 import { cacheKeyFor, isRepoIdentifier, isSafeRef } from "../lib/target";
 import type { Evidence, Finding, NotChecked, TargetRef, TreeEntry } from "../types";
 import { analyseHookManifest, scanAgentConfig } from "./agent-config";
+import { analyseHerdrPlugin, unreadHerdrManifests } from "./herdr-plugin";
 import { analysePackageJson, analysePyproject, declaredPackage } from "./manifest";
 import { PROSE_CANDIDATES, scanProse } from "./prose";
 import { analyseShell, credentialShaped } from "./shell";
@@ -32,6 +33,7 @@ export const CHECKSUM_ASSET =
   /(^|[._-])(checksums?|sha256sums?|sha512sums?|shasums?|digests?)([._-]|$)|\.(sha256|sha512|sig|asc|minisig|sigstore|pem|intoto\.jsonl)$/i;
 
 const MAX_FILES = 12;
+const MAX_HERDR_MANIFESTS = 4;
 
 /**
  * The registry document resolution already paid for.
@@ -130,7 +132,10 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
   findings.push(...census.findings);
 
   // Bounded set of files worth reading, in priority order.
-  const wanted = selectFiles(entries, agentScan.hookManifests);
+  const wanted = selectFiles(entries, [
+    ...agentScan.hookManifests,
+    ...agentScan.herdrManifests.slice(0, MAX_HERDR_MANIFESTS),
+  ]);
   const fetched: { path: string; text: string }[] = [];
   for (const path of wanted) {
     if (fetched.length >= MAX_FILES || f.remaining <= 6) break;
@@ -142,6 +147,8 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
   const release = await fetchLatestRelease(f, owner, name);
   findings.push(...installPathFindings(installScripts, release, notChecked));
 
+  const unread = new Set(agentScan.herdrManifests);
+  let pluginCommandsQuoted = false;
   for (const file of fetched) {
     if (file.path.endsWith("package.json")) {
       findings.push(...analysePackageJson(file.path, file.text));
@@ -149,8 +156,15 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
       findings.push(...analysePyproject(file.path, file.text));
     } else if (agentScan.hookManifests.includes(file.path)) {
       findings.push(...analyseHookManifest(file.path, file.text));
+    } else if (unread.has(file.path)) {
+      const plugin = analyseHerdrPlugin(file.path, file.text);
+      if (!plugin) continue;
+      unread.delete(file.path);
+      findings.push(...plugin);
+      if (plugin.length > 0) pluginCommandsQuoted = true;
     }
   }
+  findings.push(...unreadHerdrManifests([...unread]));
 
   const prose = scanProse(fetched.filter((file) => PROSE_CANDIDATES.includes(file.path)), {
     candidates: entries
@@ -179,6 +193,11 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
   if (census.opaqueBytes > 0) {
     notChecked.push(
       "The contents of compiled and generated files were not reviewed. They can only be read by running the project's own build or by disassembly.",
+    );
+  }
+  if (pluginCommandsQuoted) {
+    notChecked.push(
+      "The scripts and programs that the herdr plugin commands start were not followed. The commands are quoted as the manifest declares them.",
     );
   }
   if (f.budgetExhausted) {
@@ -290,7 +309,7 @@ async function resolveRepository(
   };
 }
 
-function selectFiles(entries: TreeEntry[], hookManifests: string[]): string[] {
+function selectFiles(entries: TreeEntry[], manifests: string[]): string[] {
   const paths = new Set(entries.map((e) => e.path));
   const wanted: string[] = [];
 
@@ -303,7 +322,7 @@ function selectFiles(entries: TreeEntry[], hookManifests: string[]): string[] {
   }
   push("package.json");
   push("pyproject.toml");
-  for (const manifest of hookManifests) push(manifest);
+  for (const manifest of manifests) push(manifest);
   for (const candidate of PROSE_CANDIDATES) push(candidate);
 
   return wanted.slice(0, MAX_FILES);

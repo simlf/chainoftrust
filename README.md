@@ -19,8 +19,8 @@ permission to do when you install it.
 
 | Check | Question |
 |---|---|
-| **Install path** | Does an installer exist, does the release publish checksums or signatures, and **can the verification code actually run**? Package-manifest lifecycle scripts fold in here as one cheap field. |
-| **Agent config** | Does the repository ship hooks, skills, MCP registrations or plugin manifests, and does an installer write into `~/.claude` and friends? |
+| **Install path** | Does an installer exist, does the release publish checksums or signatures, and **can the verification code actually run**? Package-manifest lifecycle scripts and the build commands of a [herdr](https://herdr.dev) plugin fold in here. |
+| **Agent config** | Does the repository ship hooks, skills, MCP registrations or plugin manifests, which plugin commands run without being invoked, and does an installer write into `~/.claude` and friends? |
 | **Registry provenance** | For any target that publishes to npm or PyPI (named directly, or declared in the root manifest and pointing back at the repository), does the registry entry bind the published files to the build that produced them, and was it published through trusted publishing? |
 | **Blast radius** | Which environment variables and hosts does the install path touch, and are any of them credential-shaped? |
 | **Trust root** | How concentrated are publishing rights, and what is the repository's real lineage? |

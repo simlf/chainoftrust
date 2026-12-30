@@ -15,7 +15,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply chainoftrust --remote"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.116.0"
+    "@anthropic-ai/sdk": "^0.116.0",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260809.1",
