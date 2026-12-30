@@ -24,8 +24,10 @@ import type { StoredVerdict } from "../types";
  * History (one line per bump, newest last):
  * 1: first stamped version. Every report stored before it is recomputed on
  *    its next submission.
+ * 2: herdr plugin manifests are detected and their commands reported. Reports
+ *    before it said such a repository ships no plugin manifest.
  */
-export const ANALYSER_VERSION = 1;
+export const ANALYSER_VERSION = 2;
 
 /**
  * Default ceiling on how old a stored report may be before it is recomputed

@@ -1,5 +1,6 @@
 import { label, labelList } from "../lib/label";
 import type { Finding, TreeEntry } from "../types";
+import { HERDR_MANIFEST } from "./herdr-plugin";
 
 /**
  * Agent-config auto-discovery, by file presence, independent of any install
@@ -75,6 +76,15 @@ const PATTERNS: Pattern[] = [
     trigger: "on-clone",
     severity: "note",
   },
+  {
+    // Any depth: `herdr plugin install owner/repo/subdir` installs from a
+    // subdirectory. A note, because the manifest alone runs nothing; the
+    // commands it declares are findings of their own (herdr-plugin.ts).
+    label: HERDR_MANIFEST,
+    test: (p) => /(^|\/)herdr-plugin\.toml$/.test(p),
+    trigger: "on-install",
+    severity: "note",
+  },
 ];
 
 /** Hook events that fire without the user invoking anything by name. */
@@ -85,6 +95,8 @@ export interface AgentConfigScan {
   findings: Finding[];
   /** Hook manifests worth fetching and parsing, capped by the caller. */
   hookManifests: string[];
+  /** Every herdr plugin manifest, the one nearest the root first. */
+  herdrManifests: string[];
   skillCount: number;
 }
 
@@ -142,7 +154,7 @@ export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
       statement:
         pattern.trigger === "on-clone"
           ? `The repository ships ${paths.length} ${pattern.label}${paths.length === 1 ? "" : "s"}. A harness that indexes a cloned working tree can pick these up without any install step being run.`
-          : `The repository ships ${paths.length} ${pattern.label}${paths.length === 1 ? "" : "s"}.`,
+          : `The repository ships ${paths.length} ${pattern.label}${paths.length === 1 ? "" : "s"}. ${paths.length === 1 ? "It takes" : "They take"} effect when the plugin is installed, not when the repository is cloned.`,
       evidence: shown,
       method: "tree",
     });
@@ -154,7 +166,7 @@ export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
       severity: "clean",
       concern: "agent-config:auto-discovery",
       statement:
-        "No agent configuration files are present: no hook manifest, no skill definition, no MCP registration, no plugin manifest.",
+        "No agent configuration files are present where this check looks: no hook manifest, skill definition, .mcp.json or herdr plugin manifest in any directory, and no Claude Code, Codex, Cursor or Kimi plugin manifest at the repository root.",
       evidence: `file listing at the analysed commit, ${entries.length} files`,
       method: "tree",
     });
@@ -163,8 +175,13 @@ export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
   return {
     findings,
     hookManifests: hookManifests.slice(0, 3),
+    herdrManifests: (matched.get(HERDR_MANIFEST) ?? []).sort((a, b) => depth(a) - depth(b)),
     skillCount: (matched.get("agent skill definition") ?? []).length,
   };
+}
+
+function depth(path: string): number {
+  return path.split("/").length;
 }
 
 /**
