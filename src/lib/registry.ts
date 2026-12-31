@@ -140,6 +140,9 @@ export async function fetchPypi(
  * OpenSSF Scorecard is cited, never recomputed. It measures maintenance
  * hygiene, which is a different question from install-time blast radius, and
  * the draft is explicit that we should not rebuild what it already publishes.
+ *
+ * Null means Scorecard answered that it has no result; a lookup it did not
+ * answer throws.
  */
 export async function fetchScorecard(
   f: Fetcher,
@@ -148,6 +151,7 @@ export async function fetchScorecard(
 ): Promise<{ score: number; date: string } | null> {
   const r = await f.json<{ score: number; date: string }>(
     `https://api.securityscorecards.dev/projects/github.com/${owner}/${name}`,
+    { mustAnswer: true },
   );
   if (!r || typeof r.score !== "number") return null;
   return { score: r.score, date: r.date };

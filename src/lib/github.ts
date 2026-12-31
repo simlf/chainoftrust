@@ -98,17 +98,29 @@ export async function fetchTree(
   };
 }
 
-/** Null means GitHub answered that there is no release; a lookup it did not answer throws. */
+/**
+ * Null means GitHub answered that there is no release; a lookup it did not
+ * answer throws.
+ */
 export async function fetchLatestRelease(
   f: Fetcher,
   owner: string,
   name: string,
-): Promise<ReleaseInfo | null> {
+): Promise<ReleaseInfo | "only-pre-releases" | null> {
   const r = await f.json<{
     tag_name: string;
     assets: { name: string; size: number }[];
   }>(`${API}/repos/${owner}/${name}/releases/latest`, { mustAnswer: true });
-  if (!r) return null;
+  if (!r) {
+    // `releases/latest` skips pre-releases and drafts, so its 404 alone does
+    // not say there is no release. Drafts are listed only to a token that can
+    // push, and are not published.
+    const listed = await f.json<{ draft: boolean; prerelease: boolean }[]>(
+      `${API}/repos/${owner}/${name}/releases?per_page=30`,
+      { mustAnswer: true },
+    );
+    return listed?.some((x) => !x.draft && x.prerelease) ? "only-pre-releases" : null;
+  }
   return {
     tag: r.tag_name,
     assets: (r.assets ?? []).map((a) => ({ name: a.name, size: a.size })),

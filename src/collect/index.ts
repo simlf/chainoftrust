@@ -184,8 +184,15 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
   );
   findings.push(...(await trustRootFindings(f, owner, name, repo.meta)));
 
-  const scorecard = await fetchScorecard(f, owner, name);
-  if (!scorecard) {
+  const scorecard = await fetchScorecard(f, owner, name).catch((error: unknown) => {
+    if (error instanceof LookupUnanswered) return undefined;
+    throw error;
+  });
+  if (scorecard === undefined) {
+    notChecked.push(
+      "The OpenSSF Scorecard result for this repository could not be read, so whether one is published is not known and no maintenance-hygiene score is shown.",
+    );
+  } else if (scorecard === null) {
     notChecked.push(
       "OpenSSF Scorecard has no published result for this repository, so its maintenance-hygiene score is not shown.",
     );
@@ -342,7 +349,8 @@ function installPathFindings(
   partialListing: boolean,
 ): Finding[] {
   const findings: Finding[] = [];
-  const checksumAssets = (release?.assets ?? [])
+  const latest = typeof release === "object" ? release : null;
+  const checksumAssets = (latest?.assets ?? [])
     .map((a) => a.name)
     .filter((n) => CHECKSUM_ASSET.test(n));
 
@@ -363,7 +371,7 @@ function installPathFindings(
         severity: "clean",
         concern: "install-path:verification",
         statement: `The latest release publishes integrity files (${labelList(checksumAssets, 3)}). No install script is committed to the repository, so how they are consumed depends on the instructions you follow.`,
-        evidence: `release ${label(release?.tag ?? "")}`,
+        evidence: `release ${label(latest?.tag ?? "")}`,
         method: "api",
       });
     }
@@ -455,7 +463,7 @@ function installPathFindings(
           severity: "warning",
           concern: "install-path:unused-integrity-assets",
           statement: `The latest release publishes ${labelList(checksumAssets, 3)}, and ${path} never references ${checksumAssets.length === 1 ? "it" : "any of them"}. The integrity files exist and this install path does not use them.`,
-          evidence: `release ${label(release?.tag ?? "")} assets, ${path}`,
+          evidence: `release ${label(latest?.tag ?? "")} assets, ${path}`,
           method: "api",
         });
       }
@@ -552,6 +560,10 @@ function installPathFindings(
   if (release === null) {
     notChecked.push(
       "This repository publishes no GitHub release, so there were no release assets to compare the install path against.",
+    );
+  } else if (release === "only-pre-releases") {
+    notChecked.push(
+      "This repository publishes only pre-releases on GitHub, so it has no latest release, and no pre-release assets were compared against the install path.",
     );
   }
 
