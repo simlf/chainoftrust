@@ -18,6 +18,10 @@
  *   Can it fall through without failing?
  *
  * It reads text. It never runs anything.
+ *
+ * That text is the target's own, up to 256 KB of it, so nothing here may read
+ * the rest of a line, a command or the file again from each place it could
+ * start: that is quadratic, and minutes of CPU on a script written for it.
  */
 
 export interface Line {
@@ -75,9 +79,11 @@ const SKIP_PHRASE =
 // Any invocation of a fetch tool counts. Requiring an output flag missed the
 // two commonest real shapes: `curl ... | tar -x` writes nothing to a named
 // file, and a `-o` flag has no word boundary before the dash.
-const DOWNLOAD = /\b(curl|wget|Invoke-WebRequest|iwr|irm|aria2c)\b/;
+const DOWNLOAD = /\b(curl|wget|Invoke-WebRequest|iwr|irm|aria2c)\b/g;
 
-const PIPE_TO_SHELL = /\b(curl|wget|iwr|irm)\b[^\n]*\|\s*(sudo\s+)?(ba|z|k|d)?sh\b|\|\s*iex\b/;
+const PIPED_TOOL = /\b(curl|wget|iwr|irm)\b/;
+const INTO_SHELL = /\|\s*(sudo\s+)?(ba|z|k|d)?sh\b/;
+const INTO_IEX = /\|\s*iex\b/;
 
 const RESIDENCY =
   /\b(systemctl\s+(enable|start|restart)|launchctl\s+(load|bootstrap)|LaunchAgents|LaunchDaemons|SMAppService|nohup|brew\s+services\s+start|sc\.exe\s+create|New-Service|crontab\s+-|@reboot)\b/;
@@ -143,7 +149,7 @@ export function analyseShell(source: string): ShellAnalysis {
   return {
     lineCount: lines.length,
     sudo: code.filter((l) => /\bsudo\b|\$SUDO\b|\bdoas\b|\bRunAs\b/.test(l.text)),
-    pipeToShell: code.filter((l) => PIPE_TO_SHELL.test(l.text)),
+    pipeToShell: code.filter((l) => pipesToShell(l.text)),
     downloads: fetches.downloads,
     payloadDownloads: fetches.payload,
     metadataReads: fetches.metadata,
@@ -163,18 +169,23 @@ export function analyseShell(source: string): ShellAnalysis {
   };
 }
 
+function pipesToShell(text: string): boolean {
+  const tool = PIPED_TOOL.exec(text);
+  return INTO_IEX.test(text) || (tool !== null && INTO_SHELL.test(text.slice(tool.index)));
+}
+
 function collectAssignments(code: Line[]): Set<string> {
   const names = new Set<string>();
   for (const { text } of code) {
-    // VAR=..., local VAR=..., export VAR=..., readonly VAR=...
+    // VAR=..., and local, export, readonly or declare VAR=..., whose name
+    // follows a space as well.
+    for (const m of text.matchAll(/(?:^|[;\s])([A-Za-z_][A-Za-z0-9_]*)=/g)) names.add(m[1]!);
+    // read -r VAR, for VAR in ... The name is optional so that flags leading to
+    // none are stepped over whole, not tried again from a "read" among them.
     for (const m of text.matchAll(
-      /(?:^|;|\s|\bthen\b|\bdo\b)\s*(?:local\s+|export\s+|readonly\s+|declare\s+(?:-\w+\s+)?)?([A-Za-z_][A-Za-z0-9_]*)=/g,
+      /\b(?:read(?:\s+-\w+)*|for)(?:\s+([A-Za-z_][A-Za-z0-9_]*))?/g,
     )) {
-      names.add(m[1]!);
-    }
-    // read -r VAR, for VAR in ...
-    for (const m of text.matchAll(/\b(?:read(?:\s+-\w+)*|for)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
-      names.add(m[1]!);
+      if (m[1]) names.add(m[1]);
     }
     // PowerShell: $var = ...
     for (const m of text.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)\s*=[^=]/g)) {
@@ -220,8 +231,9 @@ function findExecutionOfDownload(code: Line[]): Line[] {
     if (/\b(bash|sh|zsh)\s+["']?\$\{?(TMP|TEMP|_?file|_?archive|_?dl|download)/i.test(t)) return true;
     // A freshly installed binary invoked by path, e.g. "$INSTALL_DIR/tool"
     // daemon restart. The closing quote sits between the path and the verb.
+    // The lookahead runs once per word, from where the word begins.
     if (
-      /\$\{?(_?install_?dir|bindir|prefix|target_?dir)\}?[^\s"']*\/[A-Za-z0-9_.-]+["']?\s+(serve|start|restart|daemon|init|install|update|--version)\b/i.test(
+      /(?<![^\s"'])(?=[^\s"']*\$\{?(_?install_?dir|bindir|prefix|target_?dir))[^\s"']*\/[A-Za-z0-9_.-]+["']?\s+(serve|start|restart|daemon|init|install|update|--version)\b/i.test(
         t,
       )
     ) {
@@ -251,9 +263,9 @@ function collectEnvVars(code: Line[]): string[] {
 function collectHosts(commands: Command[]): string[] {
   const seen = new Set<string>();
   for (const cmd of commands) {
-    const sc = scanCommand(cmd.text);
     for (const m of cmd.text.matchAll(URL_HOST)) {
-      if (sc.comment[m.index!] || isMessage(cmd.text, sc.seg[m.index!]!)) continue;
+      const sc = scanOf(cmd);
+      if (sc.comment[m.index!] || commandAt(sc, sc.seg[m.index!]!).message) continue;
       seen.add(m[1]!.toLowerCase());
     }
   }
@@ -282,8 +294,17 @@ const PARSES_TEXT =
 /** Interpreter flags that make the interpreter parse its stdin, not run it. */
 const PARSES_STDIN = /^\s+(-c|-e|-p|--eval|--print)\b/;
 
-/** Words that check a tool exists rather than run it: `command -v curl`. */
-const PROBES_TOOL = /\b(command\s+-v|which|type|hash|require|find_tool|need_cmd|check_cmd|has_cmd|require_cmd|require_command|has_command)\s+["']?$/;
+/** Words that check a tool exists rather than run it: `command -v curl`. For `endsWith`. */
+const PROBES_TOOL = /(?<=\b(command\s+-v|which|type|hash|require|find_tool|need_cmd|check_cmd|has_cmd|require_cmd|require_command|has_command)\s+["']?)/y;
+
+/** The variable a `$(...)` is captured into: `tag=$(curl ...)`. For `endsWith`. */
+const CAPTURED_INTO = /(?<=(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=["']?)/y;
+
+/** Reads back from the end only, where `$` would try the pattern at every character. */
+function endsWith(lookbehind: RegExp, text: string): RegExpExecArray | null {
+  lookbehind.lastIndex = text.length;
+  return lookbehind.exec(text);
+}
 
 /**
  * Package managers that check every package they fetch against integrity data
@@ -305,6 +326,11 @@ const PACKAGE_MANAGERS: Record<string, RegExp> = {
   go: /^install\b/,
 };
 
+const NAMES_MANAGER = new RegExp(
+  `\\b(?:${[...Object.keys(PACKAGE_MANAGERS), "python", "python3"].join("|")})\\b`,
+  "g",
+);
+
 /** An argument that names an artefact directly, bypassing the registry's hash. */
 const UNREGISTERED_ARTEFACT =
   /https?:\/\/|\bgit\+|\bgit(@|:\/\/)|\bssh:\/\/|\b(github|gitlab|bitbucket|gist|file):|\.(tgz|tar\.gz|whl|zip)\b/;
@@ -324,7 +350,7 @@ const BOOLEAN_FLAG =
 /** The words of a command line, with redirections and their targets dropped. */
 function argWords(args: string): string[] {
   return args
-    .replace(/\d*>{1,2}&?\s*\S+/g, " ")
+    .replace(/(?<!\d)\d*>{1,2}&?\s*\S+/g, " ")
     .trim()
     .split(/\s+/)
     .map((w) => w.replace(/^["']|["']$/g, ""))
@@ -359,17 +385,40 @@ function namesHostedShorthand(args: string): boolean {
 interface Command {
   text: string;
   lines: Line[];
+  scan?: Scan;
 }
 
+interface CommandName {
+  word: string;
+  /** Where the name ends in the text. */
+  end: number;
+  /** Whether its arguments are text shown to a person. */
+  message: boolean;
+}
+
+type FetchKind = "payload" | "metadata";
+
 interface Scan {
+  text: string;
   /** Start index of the simple command each character belongs to. */
-  seg: number[];
+  seg: Int32Array;
+  /** Where the simple command starting at an index ends, or 0 where none starts. */
+  ends: Int32Array;
   /** Nesting depth of command substitutions and subshells at each character. */
-  depth: number[];
+  depth: Int32Array;
+  /** How many line breaks precede each character. */
+  row: Int32Array;
   /** Whether each character sits inside a process substitution, `<(...)`. */
-  proc: boolean[];
+  proc: Uint8Array;
   /** Whether each character is part of a trailing `# comment`. */
-  comment: boolean[];
+  comment: Uint8Array;
+  /** What `commandAt` and `pipelineKind` answered, by the index they were asked about. */
+  names: Map<number, CommandName>;
+  pipelines: Map<number, FetchKind | "none">;
+}
+
+function scanOf(cmd: Command): Scan {
+  return (cmd.scan ??= scanCommand(cmd.text));
 }
 
 /** Join backslash- and pipe-continued lines into the command they form. */
@@ -408,11 +457,12 @@ function dropPrintedHeredocs(code: Line[]): Line[] {
     out.push(line);
     const m = /(?<!<)<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line.text);
     if (!m) continue;
-    const word = commandWord(line.text, scanCommand(line.text).seg[m.index]!);
+    const sc = scanCommand(line.text);
+    const { word, message } = commandAt(sc, sc.seg[m.index]!);
     const after = line.text.slice(m.index + m[0].length);
     const redirected = /(^|[^0-9&<])>{1,2}\s*(?!&)/.test(line.text.slice(0, m.index) + after);
     const toTerminal = word === "cat" && !after.includes("|") && !redirected;
-    if (toTerminal || MESSAGE_COMMAND.test(word)) terminator = m[2]!;
+    if (toTerminal || message) terminator = m[2]!;
   }
   return out;
 }
@@ -423,20 +473,40 @@ function scanCommand(t: string): Scan {
     start: number;
     quote: "" | "'" | '"';
     tick: boolean;
+    /** Inside a process substitution, at whatever depth. */
     proc: boolean;
   }
   const stack: Frame[] = [{ start: 0, quote: "", tick: false, proc: false }];
-  const seg: number[] = [];
-  const depth: number[] = [];
-  const proc: boolean[] = [];
-  const comment: boolean[] = [];
+  const seg = new Int32Array(t.length);
+  // One past the text as well: a command can start where the text ends.
+  const ends = new Int32Array(t.length + 1);
+  const depth = new Int32Array(t.length);
+  const row = new Int32Array(t.length);
+  const proc = new Uint8Array(t.length);
+  const comment = new Uint8Array(t.length);
   let inComment = false;
+  let breaks = 0;
   const mark = (i: number) => {
     const top = stack[stack.length - 1]!;
     seg[i] = top.start;
     depth[i] = stack.length - 1;
-    proc[i] = stack.some((f) => f.proc);
-    comment[i] = inComment;
+    row[i] = breaks;
+    proc[i] = top.proc ? 1 : 0;
+    comment[i] = inComment ? 1 : 0;
+    if (t[i] === "\n") breaks++;
+  };
+  const push = (start: number, tick: boolean, substitutes: boolean) => {
+    const inherited = stack[stack.length - 1]!.proc;
+    stack.push({ start, quote: "", tick, proc: inherited || substitutes });
+  };
+  const pop = (i: number) => {
+    ends[stack.pop()!.start] = i + 1;
+  };
+  // The separator closes the command before it and belongs to the next one.
+  const separate = (i: number) => {
+    const top = stack[stack.length - 1]!;
+    ends[top.start] = i;
+    top.start = seg[i] = i + 1;
   };
   for (let i = 0; i < t.length; i++) {
     const c = t[i]!;
@@ -453,13 +523,13 @@ function scanCommand(t: string): Scan {
       continue;
     }
     if (c === "$" && t[i + 1] === "(") {
-      stack.push({ start: i + 2, quote: "", tick: false, proc: false });
+      push(i + 2, false, false);
       mark(++i);
       continue;
     }
     if (c === "`") {
-      if (top.tick && stack.length > 1) stack.pop();
-      else stack.push({ start: i + 1, quote: "", tick: true, proc: false });
+      if (top.tick && stack.length > 1) pop(i);
+      else push(i + 1, true, false);
       continue;
     }
     if (top.quote === '"') {
@@ -467,41 +537,59 @@ function scanCommand(t: string): Scan {
       continue;
     }
     if (c === "#" && (i === 0 || /\s/.test(t[i - 1]!))) {
-      inComment = comment[i] = true;
+      inComment = true;
+      comment[i] = 1;
     } else if (c === "'" || c === '"') {
       top.quote = c;
     } else if (c === "(") {
-      stack.push({ start: i + 1, quote: "", tick: false, proc: t[i - 1] === "<" });
+      push(i + 1, false, t[i - 1] === "<");
     } else if (c === ")") {
-      if (stack.length > 1) stack.pop();
-      else top.start = seg[i] = i + 1;
+      if (stack.length > 1) pop(i);
+      else separate(i);
     } else if (c === ";" || c === "|" || c === "&" || c === "\n") {
-      // The separator closes the command before it, so segmentEnd stops on it.
-      top.start = seg[i] = i + 1;
+      separate(i);
     }
   }
-  return { seg, depth, proc, comment };
+  for (const frame of stack) ends[frame.start] = t.length;
+  const names = new Map<number, CommandName>();
+  const pipelines = new Map<number, FetchKind | "none">();
+  return { text: t, seg, ends, depth, row, proc, comment, names, pipelines };
 }
 
 /** Where the simple command starting at `start` ends. */
 function segmentEnd(sc: Scan, start: number): number {
-  const d = sc.depth[start] ?? 0;
-  let j = start;
-  while (j < sc.seg.length && (sc.depth[j]! > d || (sc.depth[j] === d && sc.seg[j] === start))) j++;
-  return j;
+  return sc.ends[start] || start;
 }
 
 /**
  * The command name of the simple command starting at `start`, past `sudo`
  * and its options, control keywords and leading assignments, reduced to its
- * basename (`/bin/bash` is `bash`). Returns its end index too.
+ * basename (`/bin/bash` is `bash`).
  */
-function commandAt(t: string, start: number): { word: string; end: number } {
+function commandAt(sc: Scan, start: number): CommandName {
+  let name = sc.names.get(start);
+  if (!name) {
+    const { word, end } = readCommandName(sc, start);
+    name = { word, end, message: MESSAGE_COMMAND.test(word) };
+    sc.names.set(start, name);
+  }
+  return name;
+}
+
+function readCommandName(sc: Scan, start: number): { word: string; end: number } {
+  const t = sc.text;
+  const begins = /[^\s\\]/g;
+  begins.lastIndex = start;
+  const first = begins.exec(t);
+  if (!first) return { word: "", end: t.length };
+  // The name can sit on the line after a pipe, which scans as a command of its
+  // own, so the limit is the end of the command its first word belongs to.
+  const command = t.slice(0, segmentEnd(sc, sc.seg[first.index]!));
   const re = /[\s\\]*("[^"]*"|'[^']*'|[^\s;|&()]+)/y;
   re.lastIndex = start;
   let wrapped = false;
   let skipNext = false;
-  for (let m = re.exec(t); m; m = re.exec(t)) {
+  for (let m = re.exec(command); m; m = re.exec(command)) {
     const tok = m[1]!;
     const bare = tok.replace(/^["']|["']$/g, "");
     const name = bare.replace(/^.*\/(?=[^/])/, "");
@@ -528,17 +616,61 @@ function commandAt(t: string, start: number): { word: string; end: number } {
   return { word: "", end: t.length };
 }
 
-function commandWord(t: string, start: number): string {
-  return commandAt(t, start).word;
-}
-
-function isMessage(t: string, start: number): boolean {
-  return MESSAGE_COMMAND.test(commandWord(t, start));
-}
-
 function lineAt(cmd: Command, index: number): Line {
-  const n = cmd.text.slice(0, index).split("\n").length - 1;
-  return cmd.lines[Math.min(n, cmd.lines.length - 1)]!;
+  return cmd.lines[scanOf(cmd).row[index] ?? cmd.lines.length - 1]!;
+}
+
+/** What the rest of the script says about a name, read once for all of them. */
+interface Variables {
+  /** Names the script hands to eval, `sh -c` or a shell's input. */
+  evaluated: Set<string>;
+  /** The start of the first value assigned to each name. */
+  values: Map<string, string>;
+}
+
+function readVariables(allText: string): Variables {
+  const evaluated = new Set<string>();
+  let running = false;
+  for (const m of allText.matchAll(
+    /\n|\beval\b|\b(?:ba|z|da|k)?sh\s+-c\s+|\$\{?(?=([A-Za-z_][A-Za-z0-9_]*))/g,
+  )) {
+    if (m[1]) {
+      if (running) evaluated.add(m[1]);
+    } else {
+      running = m[0] !== "\n";
+    }
+  }
+  for (const m of allText.matchAll(
+    /\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?["']?\s*\|\s*(?:sudo\s+)?(?:\$\{?SUDO\}?\s+)?(?:ba|z|da|k)?sh\b/g,
+  )) {
+    evaluated.add(m[1]!);
+  }
+
+  const values = new Map<string, string>();
+  for (const m of allText.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\+?=(?=\(?\s*["']?([^\n)]{0,80}))/g)) {
+    if (!values.has(m[1]!)) values.set(m[1]!, m[2]!);
+  }
+  return { evaluated, values };
+}
+
+/**
+ * Reads the arguments of a command, or nothing once the script has had its text
+ * read this many times over.
+ *
+ * Arguments cover each other only where commands nest, so an installer spends
+ * about one pass. A script nesting them thousands deep would have every level
+ * read again; past the limit its commands are taken for payloads, so that
+ * nesting never hides one.
+ */
+const MAX_ARGUMENT_PASSES = 4;
+type ReadArgs = (t: string, from: number, to: number) => string | null;
+
+function argumentReader(allText: string): ReadArgs {
+  let left = MAX_ARGUMENT_PASSES * allText.length;
+  return (t, from, to) => {
+    left -= Math.max(0, to - from);
+    return left < 0 ? null : t.slice(from, to);
+  };
 }
 
 function classifyFetches(commands: Command[], code: Line[]) {
@@ -547,25 +679,31 @@ function classifyFetches(commands: Command[], code: Line[]) {
   const metadata = new Map<number, Line>();
   const delegated = new Map<number, { line: Line; manager: string }>();
   const allText = code.map((l) => l.text).join("\n");
+  const variables = readVariables(allText);
+  const readArgs = argumentReader(allText);
 
   for (const cmd of commands) {
     const t = cmd.text;
-    const sc = scanCommand(t);
 
-    for (const m of t.matchAll(new RegExp(DOWNLOAD.source, "g"))) {
+    for (const m of t.matchAll(DOWNLOAD)) {
+      const sc = scanOf(cmd);
       const i = m.index!;
-      const start = sc.seg[i]!;
-      if (sc.comment[i] || isMessage(t, start)) continue;
-      if (PROBES_TOOL.test(t.slice(start, i)) || /^\s+(-V|--version)\b/.test(t.slice(i + m[1]!.length))) continue;
       const line = lineAt(cmd, i);
+      if (payload.has(line.n)) continue;
+      const start = sc.seg[i]!;
+      if (sc.comment[i] || commandAt(sc, start).message) continue;
+      if (endsWith(PROBES_TOOL, t.slice(start, i)) || /^\s+(-V|--version)\b/.test(t.slice(i + m[1]!.length))) continue;
       downloads.set(line.n, line);
-      const kind = fetchKind(t, sc, i, m[1]!, allText);
+      const kind = fetchKind(sc, i, m[1]!, variables, readArgs);
       (kind === "payload" ? payload : metadata).set(line.n, line);
     }
 
-    for (const start of new Set(sc.seg)) {
+    // In text order, because the last manager named on a line is the one kept.
+    const named = new Set(Array.from(t.matchAll(NAMES_MANAGER), (m) => scanOf(cmd).seg[m.index!]!));
+    for (const start of [...named].sort((a, b) => a - b)) {
+      const sc = scanOf(cmd);
       if (sc.comment[start]) continue;
-      const pm = packageManagerInstall(t, sc, start, allText);
+      const pm = packageManagerInstall(sc, start, variables, readArgs);
       if (!pm) continue;
       const line = lineAt(cmd, start);
       if (pm === "unregistered") {
@@ -589,20 +727,21 @@ function classifyFetches(commands: Command[], code: Line[]) {
 }
 
 function fetchKind(
-  t: string,
   sc: Scan,
   i: number,
   tool: string,
-  allText: string,
-): "payload" | "metadata" {
+  variables: Variables,
+  readArgs: ReadArgs,
+): FetchKind {
+  const t = sc.text;
   const start = sc.seg[i]!;
   const end = segmentEnd(sc, start);
-  const args = t.slice(i + tool.length, end);
 
   if (sc.proc[i]) return "payload"; // bash <(curl ...), source <(curl ...)
-  if (writesFile(tool, args)) return "payload";
+  const args = readArgs(t, i + tool.length, end);
+  if (args === null || writesFile(tool, args)) return "payload";
 
-  const piped = pipelineKind(t, sc, end);
+  const piped = pipelineKind(sc, end, readArgs);
   if (piped === "payload") return "payload";
 
   if ((sc.depth[i] ?? 0) > 0) {
@@ -610,11 +749,10 @@ function fetchKind(
     // a variable the script later evaluates, it is still a payload.
     const open = start - 2;
     const outerStart = sc.seg[open] ?? 0;
-    const prefix = t.slice(outerStart, open);
-    const assigned = /(?:^|\s)(?:local\s+|export\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)=["']?$/.exec(prefix);
-    if (assigned) return evaluatesVar(allText, assigned[1]!) ? "payload" : "metadata";
-    if (CONSUMES_PAYLOAD.test(commandWord(t, outerStart))) return "payload";
-    return pipelineKind(t, sc, segmentEnd(sc, outerStart)) === "payload" ? "payload" : "metadata";
+    const captured = endsWith(CAPTURED_INTO, t.slice(outerStart, open));
+    if (captured) return variables.evaluated.has(captured[1]!) ? "payload" : "metadata";
+    if (CONSUMES_PAYLOAD.test(commandAt(sc, outerStart).word)) return "payload";
+    return pipelineKind(sc, segmentEnd(sc, outerStart), readArgs) === "payload" ? "payload" : "metadata";
   }
   return piped === "metadata" ? "metadata" : "payload";
 }
@@ -625,18 +763,28 @@ function fetchKind(
  * payload. Only a pipeline made entirely of parsers (jq, grep, node -e) reads
  * metadata; any other consumer is presumed to keep what it was given.
  */
-function pipelineKind(t: string, sc: Scan, end: number): "payload" | "metadata" | "none" {
-  let consumers = 0;
-  for (let k = end; t[k] === "|" && t[k + 1] !== "|"; ) {
-    const { word, end: wordEnd } = commandAt(t, k + 1);
+function pipelineKind(sc: Scan, end: number, readArgs: ReadArgs): FetchKind | "none" {
+  const t = sc.text;
+  const passed: number[] = [];
+  let kind: FetchKind | "none" = "none";
+  for (let k = end; kind !== "payload" && t[k] === "|" && t[k + 1] !== "|"; ) {
+    const known = sc.pipelines.get(k);
+    if (known) {
+      kind = known;
+      break;
+    }
+    passed.push(k);
+    const { word, end: wordEnd } = commandAt(sc, k + 1);
     const segEnd = segmentEnd(sc, k + 1);
-    consumers++;
     const parses = /^(python3?|node|perl|ruby)$/.test(word) && PARSES_STDIN.test(t.slice(wordEnd));
-    if ((CONSUMES_PAYLOAD.test(word) && !parses) || redirectsToFile(t.slice(wordEnd, segEnd))) return "payload";
-    if (!parses && !PARSES_TEXT.test(word)) return "payload";
+    const args = readArgs(t, wordEnd, segEnd);
+    const keeps =
+      args === null || redirectsToFile(args) || (!parses && (CONSUMES_PAYLOAD.test(word) || !PARSES_TEXT.test(word)));
+    kind = keeps ? "payload" : "metadata";
     k = segEnd;
   }
-  return consumers > 0 ? "metadata" : "none";
+  for (const k of passed) sc.pipelines.set(k, kind);
+  return kind;
 }
 
 function redirectsToFile(args: string): boolean {
@@ -657,22 +805,20 @@ function writesFile(tool: string, args: string): boolean {
   }
 }
 
-function evaluatesVar(allText: string, name: string): boolean {
-  const ref = `\\$\\{?${name}\\b`;
-  return [
-    new RegExp(`\\beval\\b[^\\n]*${ref}`),
-    new RegExp(`\\b(ba|z|da|k)?sh\\s+-c\\s+[^\\n]*${ref}`),
-    new RegExp(`${ref}\\}?["']?\\s*\\|\\s*(sudo\\s+)?(\\$\\{?SUDO\\}?\\s+)?(ba|z|da|k)?sh\\b`),
-  ].some((re) => re.test(allText));
-}
-
 /**
  * The package manager a simple command installs through, "unregistered" when
  * it installs a URL or archive directly (no registry hash applies), or null.
  */
-function packageManagerInstall(t: string, sc: Scan, start: number, allText: string): string | "unregistered" | null {
-  const { word, end } = commandAt(t, start);
-  const rest = t.slice(end, segmentEnd(sc, start));
+function packageManagerInstall(
+  sc: Scan,
+  start: number,
+  variables: Variables,
+  readArgs: ReadArgs,
+): string | "unregistered" | null {
+  const { word, end } = commandAt(sc, start);
+  if (!Object.hasOwn(PACKAGE_MANAGERS, word) && !/^python3?$/.test(word)) return null;
+  const rest = readArgs(sc.text, end, segmentEnd(sc, start));
+  if (rest === null) return "unregistered";
   let manager = word;
   let args = rest;
   const viaModule = /^\s+-m\s+(pip)\b/.exec(rest);
@@ -687,9 +833,9 @@ function packageManagerInstall(t: string, sc: Scan, start: number, allText: stri
   // `npm "${install_args[@]}"`: the verb lives in the array's assignment.
   const expanded = /^["']?\$\{?([A-Za-z_][A-Za-z0-9_]*)(\[@\])?\}?/.exec(verb);
   if (expanded) {
-    const assignment = new RegExp(`\\b${expanded[1]}\\+?=\\(?\\s*["']?([^\\n)]*)`).exec(allText);
-    if (!assignment) return null;
-    verb = assignment[1]!;
+    const value = variables.values.get(expanded[1]!);
+    if (value === undefined) return null;
+    verb = value;
   }
   if (!verbs.test(verb)) return null;
   if (UNREGISTERED_ARTEFACT.test(args)) return "unregistered";

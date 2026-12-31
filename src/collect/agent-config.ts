@@ -197,6 +197,8 @@ function depth(path: string): number {
  * ships both, and the difference is the whole risk delta.
  */
 export function analyseHookManifest(path: string, source: string): Finding[] {
+  // The file is the target's own text, so no pattern here may restart a scan it
+  // already failed: that is quadratic, and seconds of CPU on a 256 KB file.
   const findings: Finding[] = [];
 
   const events = new Set<string>();
@@ -231,10 +233,16 @@ export function analyseHookManifest(path: string, source: string): Finding[] {
   // pre-authorizes a whole command family with no per-invocation prompt —
   // this is what made strudel-claude's committed settings.local.json worth a
   // human's attention: Bash(curl *), Bash(say *), Bash(sleep *), unscoped.
-  const allowMatch = /"allow"\s*:\s*\[([^\]]*)\]/s.exec(source);
-  if (allowMatch) {
-    const grants = [...allowMatch[1]!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
-    const wildcardBash = grants.filter((g) => /^Bash\([^)]*\*[^)]*\)$/.test(g));
+  const allow = /"allow"\s*:\s*\[/.exec(source);
+  const from = allow ? allow.index + allow[0].length : 0;
+  const to = allow ? source.indexOf("]", from) : -1;
+  if (to >= 0) {
+    // The closing quote is optional so that an unclosed string is stepped over
+    // whole instead of being tried again from each escaped quote inside it.
+    const grants = [...source.slice(from, to).matchAll(/"((?:[^"\\]|\\.)*)("?)/g)]
+      .filter((m) => m[2] !== "")
+      .map((m) => m[1]!);
+    const wildcardBash = grants.filter((g) => g.includes("*") && /^Bash\([^)]*\)$/.test(g));
     if (wildcardBash.length > 0) {
       findings.push({
         check: "agent-config",
@@ -250,7 +258,7 @@ export function analyseHookManifest(path: string, source: string): Finding[] {
 
   // A maintainer flagging their own hook file is a fact worth carrying: the
   // claude-flow manifest self-labels "_legacy_unaudited_shim": true.
-  const selfFlag = /"_?[a-z_]*unaudited[a-z_]*"\s*:\s*true/i.exec(source);
+  const selfFlag = /"(?=[a-z_]*unaudited)[a-z_]*"\s*:\s*true/i.exec(source);
   if (selfFlag) {
     findings.push({
       check: "agent-config",

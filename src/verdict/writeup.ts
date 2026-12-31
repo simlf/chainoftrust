@@ -312,13 +312,24 @@ export function renderEvidence(report: Report, nonceOverride?: string): string {
  * emitted behind a prefix.
  */
 function sanitise(text: string): string {
-  return text
-    .replace(/END-UNTRUSTED-\w+/gi, "[removed]")
-    .replace(/UNTRUSTED-\w+/gi, "[removed]")
-    .replace(/<\/?(system|instructions?|important)[^>]*>/gi, "[removed]")
+  return removeTags(
+    text.replace(/END-UNTRUSTED-\w+/gi, "[removed]").replace(/UNTRUSTED-\w+/gi, "[removed]"),
+  )
     .replace(/^[ \t]*(?:end\s+of\s+)?(?:findings|not[ \t]+checked)[ \t]*:?[ \t]*$/gim, "[removed]")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Stops at the last ">": no tag closes after it, and looking for one there again
+ * from every "<system" takes seconds on a quote the size of a whole file.
+ */
+function removeTags(text: string): string {
+  const end = text.lastIndexOf(">") + 1;
+  return (
+    text.slice(0, end).replace(/<\/?(system|instructions?|important)[^>]*>/gi, "[removed]") +
+    text.slice(end)
+  );
 }
 
 function stripEmDashes(text: string): string {
