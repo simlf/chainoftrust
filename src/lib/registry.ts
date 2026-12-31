@@ -157,10 +157,14 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+const MAX_REPO_URL_CHARS = 2048;
+
 function repoUrl(field: { url?: string } | string | undefined): string | null {
   if (!field) return null;
   const raw = typeof field === "string" ? field : field.url;
-  if (!raw) return null;
+  // Publisher-chosen text of any length, and the pattern below restarts at every
+  // "github.com" in it.
+  if (!raw || raw.length > MAX_REPO_URL_CHARS) return null;
   const m = /github\.com[:/]([^/]+)\/([^/#?]+?)(?:\.git)?(?:[#?].*)?$/.exec(raw);
   return m ? `${m[1]}/${m[2]}` : null;
 }

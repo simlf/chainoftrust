@@ -13,7 +13,8 @@ const EXECUTABLE_BINARY =
  * plain text flattened from hundreds of modules. Technically readable,
  * practically un-diffable against source without a build toolchain.
  */
-const BUNDLE_HINT = /(^|\/)(dist|build|lib|out|bundle|vendor)\/.*\.(js|mjs|cjs)$/i;
+const BUNDLE_DIR = /(^|\/)(dist|build|lib|out|bundle|vendor)\//i;
+const BUNDLE_EXT = /\.(js|mjs|cjs)$/i;
 const BUNDLE_MIN_BYTES = 512 * 1024;
 
 export interface SurfaceCensus {
@@ -48,7 +49,7 @@ export function censusSurface(entries: TreeEntry[], partial: boolean): SurfaceCe
       opaqueBytes += entry.size;
       binaryCount++;
       if (EXECUTABLE_BINARY.test(entry.path)) executables.push(entry.path);
-    } else if (BUNDLE_HINT.test(entry.path) && entry.size >= BUNDLE_MIN_BYTES) {
+    } else if (entry.size >= BUNDLE_MIN_BYTES && BUNDLE_EXT.test(entry.path) && BUNDLE_DIR.test(entry.path)) {
       opaqueBytes += entry.size;
       bundles.push(entry);
     }
