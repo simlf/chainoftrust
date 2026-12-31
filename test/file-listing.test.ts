@@ -11,6 +11,8 @@ import { elevationSchematic } from "../src/ui/elevation";
  * committed", all graded clean, when GitHub had refused the file listing or cut
  * it short. A visitor was shown an absence nobody had established. A refused
  * release lookup did the same, as "This repository publishes no GitHub release".
+ * So did a repository with only pre-releases, and a failed Scorecard lookup was
+ * reported as "no published result".
  */
 
 const API = "https://api.github.com/repos/o/r";
@@ -34,6 +36,26 @@ const rateLimited = () =>
   );
 const badCredentials = () => Response.json({ message: "Bad credentials" }, { status: 401 });
 const notFound = () => Response.json({ message: "Not Found" }, { status: 404 });
+// ghostty-org/ghostty as recorded on 2026-12-31: `releases/latest` answered 404
+// while the list held one pre-release, here trimmed to the fields read and two
+// of its assets. nushell/nupm answered the same 404 and an empty list, and
+// Scorecard a 404 with no body.
+const PRE_RELEASES_ONLY = [
+  {
+    tag_name: "tip",
+    draft: false,
+    prerelease: true,
+    assets: [
+      { name: "ghostty-source.tar.gz", size: 43109217 },
+      { name: "ghostty-source.tar.gz.minisig", size: 316 },
+    ],
+  },
+];
+const SCORECARD = "https://api.securityscorecards.dev/projects/github.com/o/r";
+const noScorecard = () => new Response(null, { status: 404 });
+const unreachable = (): Response => {
+  throw new TypeError("fetch failed");
+};
 const INSTALLER = `#!/bin/sh
 set -eu
 curl -fsSL -o /tmp/tool.tar.gz "https://github.com/o/r/releases/latest/download/tool.tar.gz"
@@ -52,10 +74,13 @@ const published = () =>
 async function collectWith(
   treeResponse: () => Response,
   releaseResponse: () => Response = published,
+  { releases = [] as unknown[], scorecard = noScorecard } = {},
 ): Promise<Evidence> {
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === TREE) return treeResponse();
     if (url === `${API}/releases/latest`) return releaseResponse();
+    if (url === `${API}/releases?per_page=30`) return Response.json(releases);
+    if (url === SCORECARD) return scorecard();
     if (url.endsWith("/install.sh")) return new Response(INSTALLER);
     return new Response("", { status: 404 });
   });
@@ -92,7 +117,9 @@ describe("what a report says about releases", () => {
   // The note was only ever written beside an installer, so the tree has one.
   const withInstaller = listing([...TEXT_FILES, { path: "install.sh", size: INSTALLER.length }], false);
   const releaseNotes = (evidence: Evidence) =>
-    evidence.notChecked.filter((note) => /GitHub release|releases could not be read/.test(note));
+    evidence.notChecked.filter((note) =>
+      /GitHub release|releases could not be read|pre-releases/.test(note),
+    );
   const schematic = (evidence: Evidence) => elevationSchematic(evidence as unknown as Report);
 
   it.each([
@@ -108,6 +135,26 @@ describe("what a report says about releases", () => {
     const evidence = await collectWith(withInstaller, notFound);
     expect(releaseNotes(evidence)).toEqual([expect.stringContaining("publishes no GitHub release")]);
     expect(schematic(evidence)).toContain("release not checked");
+  });
+
+  it("says there are only pre-releases when GitHub lists nothing else", async () => {
+    const evidence = await collectWith(withInstaller, notFound, { releases: PRE_RELEASES_ONLY });
+    expect(releaseNotes(evidence)).toEqual([
+      expect.stringContaining("publishes only pre-releases"),
+    ]);
+    expect(schematic(evidence)).toContain("release not checked");
+  });
+});
+
+describe("what a report says about the Scorecard result", () => {
+  it.each([
+    ["the lookup fails", unreachable, "could not be read"],
+    ["Scorecard answers that it has none", noScorecard, "has no published result"],
+  ])("says which when %s", async (_, scorecard, says) => {
+    const evidence = await collectWith(listing(TEXT_FILES, false), published, { scorecard });
+    expect(evidence.notChecked.filter((note) => note.includes("Scorecard"))).toEqual([
+      expect.stringContaining(says),
+    ]);
   });
 });
 

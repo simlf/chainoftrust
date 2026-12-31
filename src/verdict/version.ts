@@ -30,8 +30,11 @@ import type { StoredVerdict } from "../types";
  *    something is absent. Reports before it stated those absences as facts.
  * 4: an unanswered release lookup is reported as unread. Reports before it
  *    could say such a repository publishes no GitHub release.
+ * 5: a repository with only pre-releases, and a Scorecard lookup that went
+ *    unanswered, are each reported as such. Reports before it said there was
+ *    no GitHub release, or no published Scorecard result.
  */
-export const ANALYSER_VERSION = 4;
+export const ANALYSER_VERSION = 5;
 
 /**
  * Default ceiling on how old a stored report may be before it is recomputed

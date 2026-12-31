@@ -51,7 +51,7 @@ const CHECKSUM_CONCERNS = [
 const EXECUTION_CONCERNS = ["install-path:executes-download", "install-path:pipe-to-shell"];
 const RESIDENCY_CONCERNS = ["install-path:residency"];
 const SUDO_CONCERN = "install-path:sudo";
-const NO_RELEASE = /publishes no GitHub release|releases could not be read/;
+const NO_RELEASE = /publishes (no GitHub release|only pre-releases)|releases could not be read/;
 
 interface Slot {
   severity: Severity;
