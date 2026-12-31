@@ -28,8 +28,10 @@ import type { StoredVerdict } from "../types";
  *    before it said such a repository ships no plugin manifest.
  * 3: an unread or truncated file listing no longer yields clean findings that
  *    something is absent. Reports before it stated those absences as facts.
+ * 4: an unanswered release lookup is reported as unread. Reports before it
+ *    could say such a repository publishes no GitHub release.
  */
-export const ANALYSER_VERSION = 3;
+export const ANALYSER_VERSION = 4;
 
 /**
  * Default ceiling on how old a stored report may be before it is recomputed

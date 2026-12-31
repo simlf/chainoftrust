@@ -98,6 +98,7 @@ export async function fetchTree(
   };
 }
 
+/** Null means GitHub answered that there is no release; a lookup it did not answer throws. */
 export async function fetchLatestRelease(
   f: Fetcher,
   owner: string,
@@ -106,7 +107,7 @@ export async function fetchLatestRelease(
   const r = await f.json<{
     tag_name: string;
     assets: { name: string; size: number }[];
-  }>(`${API}/repos/${owner}/${name}/releases/latest`);
+  }>(`${API}/repos/${owner}/${name}/releases/latest`, { mustAnswer: true });
   if (!r) return null;
   return {
     tag: r.tag_name,

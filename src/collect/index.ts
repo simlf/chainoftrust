@@ -1,4 +1,4 @@
-import type { Fetcher } from "../lib/fetcher";
+import { LookupUnanswered, type Fetcher } from "../lib/fetcher";
 import {
   fetchContributors,
   fetchLatestRelease,
@@ -145,7 +145,10 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
   }
 
   const installScripts = fetched.filter((file) => INSTALL_SCRIPT.test(file.path));
-  const release = await fetchLatestRelease(f, owner, name);
+  const release = await fetchLatestRelease(f, owner, name).catch((error: unknown) => {
+    if (error instanceof LookupUnanswered) return undefined;
+    throw error;
+  });
   findings.push(...installPathFindings(installScripts, release, notChecked, partial));
 
   const unread = new Set(agentScan.herdrManifests);
@@ -333,7 +336,8 @@ function selectFiles(entries: TreeEntry[], manifests: string[]): string[] {
 
 function installPathFindings(
   scripts: { path: string; text: string }[],
-  release: Awaited<ReturnType<typeof fetchLatestRelease>>,
+  // undefined: the lookup went unanswered. null: there is no release.
+  release: Awaited<ReturnType<typeof fetchLatestRelease>> | undefined,
   notChecked: NotChecked[],
   partialListing: boolean,
 ): Finding[] {
@@ -341,6 +345,12 @@ function installPathFindings(
   const checksumAssets = (release?.assets ?? [])
     .map((a) => a.name)
     .filter((n) => CHECKSUM_ASSET.test(n));
+
+  if (release === undefined) {
+    notChecked.push(
+      "This repository's releases could not be read from GitHub, so whether it publishes a release, checksums or signatures is not known, and no release assets were compared against the install path.",
+    );
+  }
 
   if (scripts.length === 0) {
     if (checksumAssets.length > 0 && partialListing) {
@@ -539,7 +549,7 @@ function installPathFindings(
     }
   }
 
-  if (!release) {
+  if (release === null) {
     notChecked.push(
       "This repository publishes no GitHub release, so there were no release assets to compare the install path against.",
     );
