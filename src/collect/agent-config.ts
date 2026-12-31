@@ -108,7 +108,11 @@ export interface AgentConfigScan {
  */
 const LOCAL_SETTINGS = /(^|\/)\.claude\/settings\.local\.json$/;
 
-export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
+/**
+ * `partial` says the listing was unread or cut short. It can still show that a
+ * file is present, never that none is.
+ */
+export function scanAgentConfig(entries: TreeEntry[], partial = false): AgentConfigScan {
   const findings: Finding[] = [];
   const hookManifests: string[] = [];
   const localSettings: string[] = [];
@@ -160,7 +164,7 @@ export function scanAgentConfig(entries: TreeEntry[]): AgentConfigScan {
     });
   }
 
-  if (findings.length === 0) {
+  if (findings.length === 0 && !partial) {
     findings.push({
       check: "agent-config",
       severity: "clean",

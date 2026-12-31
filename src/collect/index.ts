@@ -112,23 +112,24 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
 
   const tree = await fetchTree(f, owner, name, sha);
   const entries: TreeEntry[] = tree?.entries ?? [];
+  const partial = !tree || tree.truncated;
   if (!tree) {
     notChecked.push(
-      "The repository file listing could not be read, so the agent-config and unauditable-surface checks did not run.",
+      "The repository file listing could not be read, so no file in it was read and the agent-config and unauditable-surface checks did not run. This report cannot say whether the repository ships an install script, agent configuration files or binaries.",
     );
   } else if (tree.truncated) {
     notChecked.push(
-      "GitHub truncated the file listing for this repository, so the file-presence checks cover only part of the tree.",
+      `GitHub truncated the file listing for this repository after ${entries.length} files, so the file-presence checks cover only part of the tree. An install script, agent configuration file or binary that this report does not name may still be in the rest.`,
     );
   }
 
   // Free, listing-only checks first. These are the ones that need no download,
   // which is also why they are safe: nothing is fetched, so nothing can
   // register itself anywhere.
-  const agentScan = scanAgentConfig(entries);
+  const agentScan = scanAgentConfig(entries, partial);
   findings.push(...agentScan.findings);
 
-  const census = censusSurface(entries, Boolean(tree?.truncated));
+  const census = censusSurface(entries, partial);
   findings.push(...census.findings);
 
   // Bounded set of files worth reading, in priority order.
@@ -145,7 +146,7 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
 
   const installScripts = fetched.filter((file) => INSTALL_SCRIPT.test(file.path));
   const release = await fetchLatestRelease(f, owner, name);
-  findings.push(...installPathFindings(installScripts, release, notChecked));
+  findings.push(...installPathFindings(installScripts, release, notChecked, partial));
 
   const unread = new Set(agentScan.herdrManifests);
   let pluginCommandsQuoted = false;
@@ -170,7 +171,7 @@ export async function collect(f: Fetcher, resolvedTarget: Resolved): Promise<Evi
     candidates: entries
       .map((entry) => entry.path)
       .filter((path) => PROSE_CANDIDATES.includes(path)),
-    complete: Boolean(tree) && !tree?.truncated,
+    complete: !partial,
   });
   findings.push(...prose.findings);
   notChecked.push(...prose.notChecked);
@@ -332,6 +333,7 @@ function installPathFindings(
   scripts: { path: string; text: string }[],
   release: Awaited<ReturnType<typeof fetchLatestRelease>>,
   notChecked: NotChecked[],
+  partialListing: boolean,
 ): Finding[] {
   const findings: Finding[] = [];
   const checksumAssets = (release?.assets ?? [])
@@ -339,7 +341,11 @@ function installPathFindings(
     .filter((n) => CHECKSUM_ASSET.test(n));
 
   if (scripts.length === 0) {
-    if (checksumAssets.length > 0) {
+    if (checksumAssets.length > 0 && partialListing) {
+      notChecked.push(
+        `The latest release publishes integrity files (${labelList(checksumAssets, 3)}). Whether the repository commits an install script that uses them is not known, because its file listing was not read in full.`,
+      );
+    } else if (checksumAssets.length > 0) {
       findings.push({
         check: "install-path",
         severity: "clean",
