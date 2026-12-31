@@ -29,8 +29,12 @@ export interface SurfaceCensus {
  * should be budgeted as a disclosure line rather than a scored dimension. It is
  * nearly free to compute from the file listing, and it is the difference
  * between a report that says "clean" and one that says what it could not read.
+ *
+ * `partial` says the listing was unread or cut short. The share is then known
+ * for the listed files alone, so it is never graded clean, and finding nothing
+ * opaque among them is not a finding.
  */
-export function censusSurface(entries: TreeEntry[], treeTruncated: boolean): SurfaceCensus {
+export function censusSurface(entries: TreeEntry[], partial: boolean): SurfaceCensus {
   const findings: Finding[] = [];
   let totalBytes = 0;
   let opaqueBytes = 0;
@@ -74,17 +78,29 @@ export function censusSurface(entries: TreeEntry[], treeTruncated: boolean): Sur
     });
   }
 
-  findings.push({
-    check: "unauditable-surface",
-    severity: pct >= 50 ? "note" : "clean",
-    concern: "unauditable-surface:census",
-    statement:
-      opaqueBytes === 0
-        ? `Every one of the ${entries.length} files in the repository is readable text.`
-        : `${pct}% of the repository by size (${binaryCount + bundles.length} of ${entries.length} files) is binary or generated and cannot be reviewed by reading.`,
-    evidence: `file listing at the analysed commit${treeTruncated ? ", truncated by GitHub" : ""}`,
-    method: "tree",
-  });
+  const opaqueCount = binaryCount + bundles.length;
+  if (!partial) {
+    findings.push({
+      check: "unauditable-surface",
+      severity: pct >= 50 ? "note" : "clean",
+      concern: "unauditable-surface:census",
+      statement:
+        opaqueBytes === 0
+          ? `Every one of the ${entries.length} files in the repository is readable text.`
+          : `${pct}% of the repository by size (${opaqueCount} of ${entries.length} files) is binary or generated and cannot be reviewed by reading.`,
+      evidence: "file listing at the analysed commit",
+      method: "tree",
+    });
+  } else if (opaqueCount > 0) {
+    findings.push({
+      check: "unauditable-surface",
+      severity: "note",
+      concern: "unauditable-surface:census",
+      statement: `${opaqueCount} of the ${entries.length} files GitHub listed, ${pct}% of them by size, are binary or generated and cannot be reviewed by reading. The files it left out were not counted.`,
+      evidence: "file listing at the analysed commit, truncated by GitHub",
+      method: "tree",
+    });
+  }
 
   return { findings, totalBytes, opaqueBytes };
 }

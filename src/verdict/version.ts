@@ -26,8 +26,10 @@ import type { StoredVerdict } from "../types";
  *    its next submission.
  * 2: herdr plugin manifests are detected and their commands reported. Reports
  *    before it said such a repository ships no plugin manifest.
+ * 3: an unread or truncated file listing no longer yields clean findings that
+ *    something is absent. Reports before it stated those absences as facts.
  */
-export const ANALYSER_VERSION = 2;
+export const ANALYSER_VERSION = 3;
 
 /**
  * Default ceiling on how old a stored report may be before it is recomputed
