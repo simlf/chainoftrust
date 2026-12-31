@@ -30,6 +30,27 @@ export class FetchBudgetExhausted extends Error {
   }
 }
 
+/**
+ * The host never said whether the thing asked for exists: it limited the call,
+ * refused it, or did not answer. Distinct from an absence, which is an answer.
+ */
+export class LookupUnanswered extends Error {
+  constructor(
+    readonly host: string,
+    readonly reason: "rate-limited" | "refused" | "no-answer",
+  ) {
+    super(`${host}: ${reason}`);
+  }
+}
+
+export interface JsonOptions {
+  /**
+   * Throw LookupUnanswered instead of returning null when the host gave no
+   * answer, so that null only ever means it said there is nothing there.
+   */
+  mustAnswer?: boolean;
+}
+
 export interface FetcherOptions {
   /** Hard cap on network calls for one analysis. */
   budget: number;
@@ -60,12 +81,15 @@ export class Fetcher {
     return Math.max(0, this.#opts.budget - this.#used);
   }
 
-  async json<T>(url: string): Promise<T | null> {
+  async json<T>(url: string, opts: JsonOptions = {}): Promise<T | null> {
     const res = await this.#request(url, "application/vnd.github+json");
+    const reason = unansweredReason(res);
+    if (reason && opts.mustAnswer) throw new LookupUnanswered(new URL(url).hostname, reason);
     if (!res || !res.ok) return null;
     try {
       return (await res.json()) as T;
     } catch {
+      if (opts.mustAnswer) throw new LookupUnanswered(new URL(url).hostname, "no-answer");
       return null;
     }
   }
@@ -119,4 +143,20 @@ export class Fetcher {
       return null;
     }
   }
+}
+
+/**
+ * Null when the status is an answer. GitHub's are wider than 404: an unknown
+ * ref is a 422, an empty repository a 409 and a renamed one a 301. Its rate
+ * limit arrives as a 403, told apart from a plain refusal only by its headers.
+ */
+function unansweredReason(res: Response | null): LookupUnanswered["reason"] | null {
+  if (!res || res.status === 408 || res.status >= 500) return "no-answer";
+  if (res.status === 429) return "rate-limited";
+  if (res.status === 403) {
+    const limited =
+      res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after");
+    return limited ? "rate-limited" : "refused";
+  }
+  return res.status === 401 ? "refused" : null;
 }

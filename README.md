@@ -166,6 +166,10 @@ What this repository does instead:
   target at GitHub or a registry before anything else happens, so that is the
   counter that bounds the upstream work one address can drive, whether or not
   the report turns out to be cached. It is never given back.
+- A lookup that GitHub or a registry refuses, rate-limits or leaves unanswered
+  comes back as a 503 that says so, with a button to try again. It counts as a
+  submission and costs no analysis. "No public repository" is only said when
+  GitHub itself answered that there is none.
 
 The draft's rule was "cache hits unlimited and exempt". This narrows it rather
 than discarding it: the draft was written before the resolution step existed, and

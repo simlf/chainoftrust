@@ -88,10 +88,22 @@ ${SHOWCASE.map(
 </div>`;
 }
 
+function retryForm(retry: { target: string; refresh: boolean }): string {
+  return `
+<form method="post" action="/analyse">
+  <input type="hidden" name="target" value="${esc(retry.target)}">${
+    retry.refresh ? `\n  <input type="hidden" name="refresh" value="1">` : ""
+  }
+  <button type="submit">Try again</button>
+</form>`;
+}
+
 export function homePage(opts: {
   contact: string;
   error?: string;
   prefill?: string;
+  /** Adds a one-click resubmission to the error, as the submission was made. */
+  retry?: { target: string; refresh: boolean };
   status?: number;
 }): Response {
   const body = `
@@ -104,7 +116,7 @@ export function homePage(opts: {
 <h1>Should I let my agent<br><span class="underline">install this?</span></h1>
 <p class="lede">Paste a repository URL. You get a report on what installing it would actually do: what the install path executes, whether published checksums are ever verified, and what gets written into your agent&#39;s configuration.</p>
 
-${opts.error ? `<div class="errorpanel">${esc(opts.error)}</div>` : ""}
+${opts.error ? `<div class="errorpanel">${esc(opts.error)}${opts.retry ? retryForm(opts.retry) : ""}</div>` : ""}
 <form method="post" action="/analyse">
   <div class="intake">
     <span class="c"></span>

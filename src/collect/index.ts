@@ -69,7 +69,7 @@ export async function resolveTarget(f: Fetcher, input: ParsedInput): Promise<Res
   const repo = await fetchRepo(f, owner, name);
   if (!repo) {
     throw new TargetNotFound(
-      `No public repository at github.com/${owner}/${name}, or GitHub declined the request.`,
+      `No public repository at github.com/${owner}/${name}. If it was renamed or moved, submit its current address.`,
     );
   }
 
@@ -277,8 +277,10 @@ async function resolveRepository(
 
   const registryDoc: RegistryDoc | null =
     input.kind === "npm"
-      ? await fetchNpm(f, input.name).then((i) => (i ? { kind: "npm" as const, info: i } : null))
-      : await fetchPypi(f, input.name).then((i) =>
+      ? await fetchNpm(f, input.name, { mustAnswer: true }).then((i) =>
+          i ? { kind: "npm" as const, info: i } : null,
+        )
+      : await fetchPypi(f, input.name, { mustAnswer: true }).then((i) =>
           i ? { kind: "pypi" as const, info: i } : null,
         );
   if (!registryDoc) {

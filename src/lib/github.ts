@@ -25,7 +25,7 @@ export async function fetchRepo(
   owner: string,
   name: string,
 ): Promise<{ meta: RepoMeta; defaultBranch: string } | null> {
-  const r = await f.json<RepoResponse>(`${API}/repos/${owner}/${name}`);
+  const r = await f.json<RepoResponse>(`${API}/repos/${owner}/${name}`, { mustAnswer: true });
   if (!r) return null;
   return {
     defaultBranch: r.default_branch,
@@ -65,6 +65,7 @@ export async function resolveSha(
   if (!isRepoIdentifier(owner, name) || !isSafeRef(ref) || ref === "") return null;
   const r = await f.json<{ sha: string }>(
     `${API}/repos/${owner}/${name}/commits/${encodeRef(ref)}`,
+    { mustAnswer: true },
   );
   return r?.sha ?? null;
 }

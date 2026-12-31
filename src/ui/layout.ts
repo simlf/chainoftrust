@@ -159,12 +159,12 @@ h1 .underline { border-bottom: 3px solid var(--ice); }
 }
 .intake input::placeholder { color: rgba(157,192,218,.5); }
 .intake input:focus { outline: 1.5px solid var(--ice); outline-offset: 1px; }
-.intake button {
+.intake button, .errorpanel button {
   margin-top: 0.9rem; padding: 0.9rem 2rem;
   font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 700;
   color: var(--blue-deep); background: var(--ice); border: 0; border-radius: 0; cursor: pointer;
 }
-.intake button:hover { background: #c2e7fb; }
+.intake button:hover, .errorpanel button:hover { background: #c2e7fb; }
 .chit {
   position: absolute; right: clamp(0.6rem, 3vw, 1.4rem); top: -0.95rem;
   font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.18em; text-transform: uppercase;
