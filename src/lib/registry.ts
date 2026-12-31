@@ -1,4 +1,4 @@
-import type { Fetcher } from "./fetcher";
+import type { Fetcher, JsonOptions } from "./fetcher";
 
 export interface NpmPackageInfo {
   name: string;
@@ -58,11 +58,12 @@ interface NpmVersionDoc {
 export async function fetchNpm(
   f: Fetcher,
   packageName: string,
+  opts?: JsonOptions,
 ): Promise<NpmPackageInfo | null> {
   const encoded = packageName.startsWith("@")
     ? `@${encodeURIComponent(packageName.slice(1))}`
     : encodeURIComponent(packageName);
-  const doc = await f.json<NpmDoc>(`https://registry.npmjs.org/${encoded}`);
+  const doc = await f.json<NpmDoc>(`https://registry.npmjs.org/${encoded}`, opts);
   if (!doc) return null;
 
   const latest = doc["dist-tags"]?.latest;
@@ -111,9 +112,11 @@ interface PypiDoc {
 export async function fetchPypi(
   f: Fetcher,
   packageName: string,
+  opts?: JsonOptions,
 ): Promise<PypiPackageInfo | null> {
   const doc = await f.json<PypiDoc>(
     `https://pypi.org/pypi/${encodeURIComponent(packageName)}/json`,
+    opts,
   );
   if (!doc?.info) return null;
 

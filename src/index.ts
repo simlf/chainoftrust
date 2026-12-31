@@ -1,6 +1,6 @@
 import { collect, resolveTarget, TargetNotFound } from "./collect";
 import { readConfig, type Config, type Env } from "./env";
-import { Fetcher } from "./lib/fetcher";
+import { Fetcher, LookupUnanswered } from "./lib/fetcher";
 import { decodeSegments, InvalidTarget, parseTarget } from "./lib/target";
 import { LLMS_TXT } from "./llms-txt";
 import { MIN_REANALYSIS_INTERVAL_MS } from "./reanalysis";
@@ -237,6 +237,15 @@ async function handleAnalyse(
         status: 404,
       });
     }
+    if (err instanceof LookupUnanswered) {
+      return homePage({
+        contact: config.contact,
+        error: unansweredMessage(err),
+        prefill: submitted,
+        retry: { target: submitted, refresh: String(form.get("refresh") ?? "") === "1" },
+        status: 503,
+      });
+    }
     throw err;
   }
 
@@ -327,6 +336,21 @@ function sameFindings(before: Report, after: Report): boolean {
     before.verdict === after.verdict &&
     identity(before) === identity(after)
   );
+}
+
+function unansweredMessage({ host, reason }: LookupUnanswered): string {
+  const [who, what] =
+    host === "registry.npmjs.org"
+      ? ["The npm registry", "package"]
+      : host === "pypi.org"
+        ? ["PyPI", "package"]
+        : ["GitHub", "repository"];
+  const why = {
+    "rate-limited": `${who} is limiting how many lookups this site can make right now, so this one got no answer.`,
+    refused: `${who} refused this lookup.`,
+    "no-answer": `${who} did not answer this lookup.`,
+  }[reason];
+  return `${why} That does not mean the ${what} is missing. Nothing was analysed, and trying again in a moment is reasonable.`;
 }
 
 /**
