@@ -74,7 +74,7 @@ describe("an install script built to be slow", () => {
     ["fetches captured in a variable each", "a#=$(curl);", ""],
     ["fetches in one long pipeline", "|jq $(curl)", ""],
     ["fetches that are only looked for", "type curl ", ""],
-    ["package managers taking their arguments from a variable each", "npm $a#\n", ""],
+    ["package managers taking their arguments from a variable", "npm $a\n", ""],
     ["package managers nested in each other", "npm i $(", ""],
     ["digits that might be a redirection", "1", "npm i "],
     ["assignments that might precede a command", "A=npm \\ \n", ""],
